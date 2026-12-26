@@ -1,0 +1,48 @@
+% Shared look for all lab sheets
+\ProvidesPackage{labsheet}
+\RequirePackage[T1]{fontenc}
+\RequirePackage[utf8]{inputenc}
+\RequirePackage{lmodern,microtype,textcomp}
+\RequirePackage[a4paper,top=2.1cm,bottom=2cm,left=2cm,right=2cm,headheight=15pt]{geometry}
+\RequirePackage[table]{xcolor}
+\RequirePackage{array,tabularx,booktabs,enumitem,titlesec,fancyhdr,lastpage,listings,needspace,pgffor}
+\RequirePackage[hidelinks]{hyperref}
+\renewcommand{\familydefault}{\sfdefault}
+\definecolor{accent}{RGB}{47,93,98}
+\definecolor{soft}{RGB}{238,242,242}
+\definecolor{line}{RGB}{165,175,176}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\arrayrulecolor{line}
+\renewcommand{\arraystretch}{1.3}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\titleformat{\section}{\large\bfseries\color{accent}}{\thesection.}{0.5em}{}[{\color{line}\titlerule}]
+\titlespacing{\section}{0pt}{12pt}{5pt}
+\setlist{itemsep=2pt,topsep=2pt,parsep=0pt}
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,upquote=true,
+  backgroundcolor=\color{soft},frame=leftline,framerule=2pt,rulecolor=\color{accent},
+  framesep=6pt,xleftmargin=10pt,aboveskip=6pt,belowskip=6pt,showstringspaces=false,literate={~}{{\textasciitilde}}1}
+% \labheader{number}{title}{course}{time}{marks}{author}
+\newcommand{\labheader}[6]{%
+  \pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0.4pt}%
+  \fancyhead[L]{\small Lab #1: #2}\fancyhead[R]{\small #3}%
+  \fancyfoot[L]{\small Prepared by: #6}\fancyfoot[R]{\small Page \thepage\ of \pageref*{LastPage}}%
+  \thispagestyle{fancy}\fancypagestyle{plain}{}%
+  {\color{accent}\bfseries LABORATORY SHEET #1}\par\vspace{1pt}
+  {\LARGE\bfseries #2}\par\vspace{6pt}
+  \begin{tabularx}{\textwidth}{|>{\columncolor{soft}\bfseries}l|Y|>{\columncolor{soft}\bfseries}l|p{3.4cm}|}\hline
+  Course & #3 & Time & #4\\\hline
+  Student name & & Total marks & #5\\\hline
+  Roll no. & & Date & \\\hline
+  CLO & & Instructor & \\\hline
+  \end{tabularx}\par}
+% \task{number}{title}{marks}
+\newcommand{\task}[3]{\Needspace{9\baselineskip}\par\vspace{9pt}%
+  \colorbox{accent}{\parbox{\dimexpr\textwidth-2\fboxsep}{\color{white}\bfseries Task #1: #2\hfill #3 marks}}\par\vspace{2pt}}
+% \question{number}{marks}{text}{answer lines}
+\newcommand{\question}[4]{\Needspace{5\baselineskip}\par\vspace{4pt}\textbf{Q#1.} #3 \hfill\textbf{[#2]}\par
+  \foreach \n in {1,...,#4}{\nopagebreak\vspace{0.62cm}{\color{line}\hrule}}\vspace{7pt}}
+% \why{text}: one line that says why the task matters
+\newcommand{\why}[1]{\textit{Purpose: #1}\par}
+% \openq{label}{text}{answer lines}: a question without marks
+\newcommand{\openq}[3]{\Needspace{4\baselineskip}\par\vspace{4pt}\textbf{#1.} #2\par
+  \foreach \n in {1,...,#3}{\nopagebreak\vspace{0.62cm}{\color{line}\hrule}}\vspace{7pt}}

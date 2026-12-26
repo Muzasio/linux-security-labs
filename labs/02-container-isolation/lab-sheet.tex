@@ -1,0 +1,156 @@
+\documentclass[11pt]{article}
+\usepackage{labsheet}
+\hypersetup{pdftitle={Lab 2: Container Isolation and Least Privilege},pdfauthor={Musa Nayyer}}
+\begin{document}
+\labheader{2}{Container Isolation and Least Privilege}{Operating Systems / Information Security}{90 minutes}{20}{Musa Nayyer}
+
+\section{Learning outcomes}
+After this lab, you will be able to:
+\begin{enumerate}
+\item Show that a container uses the kernel of its host.
+\item Identify which namespaces separate a container from the host.
+\item Explain how capabilities and seccomp limit root in a container.
+\item Start a container with only the access it needs.
+\end{enumerate}
+
+\section{Requirements}
+\begin{itemize}
+\item A Linux computer or virtual machine with a default Docker installation, and permission to use it.
+\item The \texttt{alpine} image (\texttt{docker pull alpine}) and the \texttt{capsh} tool (package \texttt{libcap2-bin} on Debian and Ubuntu).
+\item \textbf{Use only your own lab machine.} Task 5 uses \texttt{-{}-privileged}, which removes most protection.
+\end{itemize}
+
+\section{Background}
+A container is a group of normal Linux processes. It has no kernel of its own. The host kernel separates and limits these processes with several features:
+
+\begin{tabularx}{\textwidth}{|l|Y|Y|}\hline
+\rowcolor{soft}\textbf{Feature} & \textbf{What it controls} & \textbf{Example}\\\hline
+Namespaces & What a process can see & Its own process list and network\\\hline
+Capabilities & Which root powers it has & \texttt{CAP\_CHOWN}: change file owners\\\hline
+seccomp & Which system calls it can make & Blocks risky calls\\\hline
+\end{tabularx}
+
+\section{Worked example}
+Linux stores the active capabilities of a process as a hexadecimal number called \texttt{CapEff}. This container drops every capability and adds back one:
+\begin{lstlisting}
+$ docker run --rm --cap-drop=ALL --cap-add=NET_BIND_SERVICE \
+    alpine grep CapEff /proc/self/status
+CapEff: 0000000000000400
+$ capsh --decode=0000000000000400
+0x0000000000000400=cap_net_bind_service
+\end{lstlisting}
+The process is root, but it has only one root power: using network ports below 1024.
+
+\section{Pre-lab (before the session, not marked)}
+\textbf{Read:} the sections above, the manual pages \texttt{namespaces(7)} and \texttt{capabilities(7)}, and the Docker security page: \url{https://docs.docker.com/engine/security/}
+\openq{Pre-lab 1}{Name one difference between a container and a virtual machine.}{1}
+\openq{Pre-lab 2}{Which feature controls what a process can see?}{1}
+
+\section{Lab tasks}
+Run each step in order. Write what you see in the table, then answer the question.
+
+\task{1}{One shared kernel}{3}
+\why{find out which kernel a container uses.}
+\begin{lstlisting}
+uname -r
+docker run --rm alpine uname -r
+\end{lstlisting}
+\begin{tabularx}{\textwidth}{|Y|Y|}\hline
+\rowcolor{soft}\textbf{Kernel version on the host} & \textbf{Kernel version in the container}\\\hline
+ & \\[4pt]\hline
+\end{tabularx}
+\question{1}{3}{Compare the two versions and explain the result.}{2}
+
+\task{2}{Namespaces}{4}
+\why{see which parts of the system are separate for a container.}
+\begin{lstlisting}
+docker run --rm alpine ps
+for n in pid mnt net user; do readlink /proc/self/ns/$n; done
+docker run --rm alpine sh -c \
+  'for n in pid mnt net user; do readlink /proc/self/ns/$n; done'
+\end{lstlisting}
+\begin{tabularx}{\textwidth}{|p{2.6cm}|Y|Y|p{3cm}|}\hline
+\rowcolor{soft}\textbf{Namespace} & \textbf{Host number} & \textbf{Container number} & \textbf{Same? (Y/N)}\\\hline
+\texttt{pid} & & & \\\hline
+\texttt{mnt} & & & \\\hline
+\texttt{net} & & & \\\hline
+\texttt{user} & & & \\\hline
+\end{tabularx}
+\question{2}{2}{How many processes did \texttt{ps} show in the container? Why so few?}{2}
+\question{3}{2}{Which namespace is shared with the host? What does this mean for the root user?}{2}
+
+\task{3}{Root in the container and on the host}{3}
+\why{see how the host views a container process.}
+\begin{lstlisting}
+docker run --rm alpine id
+docker run -d --rm --name lab-sleep alpine sleep 60
+ps -o user,pid,cmd -C sleep
+docker stop -t 1 lab-sleep
+\end{lstlisting}
+\question{4}{3}{Which user owns \texttt{sleep} on the host? Why is this a risk if the process escapes?}{2}
+
+\task{4}{Capabilities}{4}
+\why{see that root in a container does not have every root power.}
+\begin{lstlisting}
+docker run --rm alpine grep CapEff /proc/self/status
+docker run --rm alpine \
+  sh -c 'touch /tmp/f && chown 1000 /tmp/f && echo ok'
+docker run --rm --cap-drop=ALL alpine \
+  sh -c 'touch /tmp/f && chown 1000 /tmp/f && echo ok'
+\end{lstlisting}
+Decode the \texttt{CapEff} value with \texttt{capsh -{}-decode=VALUE}, as in the worked example.
+\question{5}{2}{The last command runs as root but fails. Which capability is missing?}{1}
+\question{6}{2}{Name one capability that is not in your decoded list. What does it allow?}{2}
+
+\task{5}{The \texttt{-{}-privileged} option}{3}
+\why{see how much protection one option can remove.}
+\begin{lstlisting}
+docker run --rm alpine \
+  grep -E '^(CapEff|Seccomp):' /proc/self/status
+docker run --rm --privileged alpine \
+  grep -E '^(CapEff|Seccomp):' /proc/self/status
+\end{lstlisting}
+\begin{tabularx}{\textwidth}{|p{4cm}|Y|p{5cm}|}\hline
+\rowcolor{soft}\textbf{Container} & \textbf{CapEff} & \textbf{Seccomp (2 = on, 0 = off)}\\\hline
+Default & & \\\hline
+Privileged & & \\\hline
+\end{tabularx}
+\question{7}{3}{Which two protections changed, and how?}{2}
+
+\task{6}{Challenge: a least-privilege container}{3}
+\why{apply least privilege without being given the command.}
+Write one \texttt{docker run} command that prints \texttt{CapEff} and \texttt{NoNewPrivs} from \texttt{/proc/self/status}. The container must:
+\begin{itemize}
+\item run as user 1000, not as root;
+\item have no capabilities;
+\item use the \texttt{no-new-privileges} security option.
+\end{itemize}
+\question{8}{3}{Write your command and its output.}{4}
+
+\section{Post-lab (not marked)}
+\openq{Post-lab 1}{A developer uses \texttt{-{}-privileged} to fix an error. What would you suggest instead?}{2}
+\openq{Post-lab 2}{A serious kernel bug is found. Why must the host be updated, not only the image?}{2}
+\textbf{Conclusion.} In one or two sentences, write what you learned in this lab.\par
+\foreach \n in {1,2}{\nopagebreak\vspace{0.62cm}{\color{line}\hrule}}
+
+\section{Submission}
+Submit this sheet with one screenshot each of Task 5 and Task 6. Write the answers in your own words. The instructor sets the deadline.
+
+\section{Assessment}
+\begin{tabularx}{\textwidth}{|p{2.6cm}|Y|Y|Y|}\hline
+\rowcolor{soft}\textbf{Criterion} & \textbf{Proficient (full marks)} & \textbf{Adequate (about half)} & \textbf{Unacceptable (0)}\\\hline
+Results & Correct and fully recorded & Partly correct or recorded & Missing or wrong\\\hline
+Explanation & Correct, in own words & Reason is partly correct & No reason, or copied\\\hline
+Challenge & All rules are met & Some rules are met & No working solution\\\hline
+\end{tabularx}
+
+\vspace{6pt}
+\begin{tabularx}{\textwidth}{|l|Y|Y|Y|Y|Y|Y|Y|}\hline
+\rowcolor{soft}\textbf{Task} & \textbf{1} & \textbf{2} & \textbf{3} & \textbf{4} & \textbf{5} & \textbf{6} & \textbf{Total}\\\hline
+Maximum & 3 & 4 & 3 & 4 & 3 & 3 & 20\\\hline
+Obtained & & & & & & & \\\hline
+\end{tabularx}
+
+\vspace{8pt}
+\textbf{Instructor's signature:} \underline{\hspace{5.5cm}}
+\end{document}
