@@ -1,0 +1,142 @@
+\documentclass[11pt]{article}
+\usepackage{labsheet}
+\hypersetup{pdftitle={Lab 3: Linux Network Namespaces},pdfauthor={Musa Nayyer}}
+\begin{document}
+\labheader{3}{Linux Network Namespaces}{Computer Networks / Operating Systems}{90 minutes}{20}{Musa Nayyer}
+
+\section{Learning outcomes}
+After this lab, you will be able to:
+\begin{enumerate}
+\item Create a network namespace and inspect its interfaces.
+\item Connect two namespaces with a virtual cable and give them IP addresses.
+\item Show that network services in one namespace are separate from the host.
+\item Find and fix a simple link problem.
+\end{enumerate}
+
+\section{Requirements}
+\begin{itemize}
+\item A Linux virtual machine or lab computer where you may use \texttt{sudo}.
+\item The tools \texttt{ip}, \texttt{ss}, \texttt{ping}, \texttt{curl} and \texttt{python3}.
+\end{itemize}
+
+\section{Background}
+A \textbf{network namespace} is a separate copy of the Linux network system. Each one has its own interfaces, IP addresses, routes, firewall rules and ports. Containers use this feature to get their own network.
+
+A \textbf{veth pair} is a virtual cable with two ends. What enters one end leaves the other. If each end is in a different namespace, the two namespaces can communicate.
+
+This lab uses addresses from \texttt{192.0.2.0/24}, a range reserved for examples.
+
+\section{Worked example}
+\begin{lstlisting}
+$ sudo ip netns add demo
+$ sudo ip netns exec demo ip -br link
+lo               DOWN           00:00:00:00:00:00 <LOOPBACK>
+$ sudo ip netns del demo
+\end{lstlisting}
+\begin{tabularx}{\textwidth}{|l|Y|}\hline
+\rowcolor{soft}\textbf{Part} & \textbf{Meaning}\\\hline
+\texttt{ip netns add demo} & Create a namespace called \texttt{demo}\\\hline
+\texttt{ip netns exec demo ...} & Run a command inside \texttt{demo}\\\hline
+\texttt{lo ... DOWN} & A new namespace has only a loopback interface, and it is off\\\hline
+\end{tabularx}
+
+\section{Pre-lab (before the session, not marked)}
+\textbf{Read:} the sections above and the manual pages \texttt{network\_namespaces(7)}, \texttt{ip-netns(8)} and \texttt{veth(4)}.
+\openq{Pre-lab 1}{Name two things that each network namespace has of its own.}{1}
+\openq{Pre-lab 2}{What is a veth pair?}{1}
+
+\section{Lab tasks}
+Run each step in order. Write what you see, then answer the question.
+
+\task{1}{Create two namespaces}{3}
+\why{compare a new namespace with the host.}
+\begin{lstlisting}
+sudo ip netns add red
+sudo ip netns add blue
+ip netns list
+ip -br link
+sudo ip netns exec red ip -br link
+\end{lstlisting}
+\question{1}{3}{Which interfaces does the host have, and which does \texttt{red} have? Can \texttt{red} reach the internet now? Why?}{3}
+
+\task{2}{Connect them with a virtual cable}{4}
+\why{build a small network with two machines.}
+\begin{lstlisting}
+sudo ip link add veth-red type veth peer name veth-blue
+sudo ip link set veth-red netns red
+sudo ip link set veth-blue netns blue
+sudo ip netns exec red ip addr add 192.0.2.1/24 dev veth-red
+sudo ip netns exec blue ip addr add 192.0.2.2/24 dev veth-blue
+sudo ip netns exec red ip link set veth-red up
+sudo ip netns exec blue ip link set veth-blue up
+sudo ip netns exec red ip -br addr
+sudo ip netns exec red ip route
+\end{lstlisting}
+\begin{tabularx}{\textwidth}{|p{3cm}|Y|Y|Y|}\hline
+\rowcolor{soft}\textbf{Namespace} & \textbf{Interface} & \textbf{State} & \textbf{IPv4 address}\\\hline
+\texttt{red} & & & \\\hline
+\end{tabularx}
+\question{2}{2}{Does \texttt{ip link} on the host still show \texttt{veth-red}? Explain.}{2}
+\question{3}{2}{Which route was added to \texttt{red} automatically, and what is it for?}{2}
+
+\task{3}{Test the connection}{3}
+\why{see who can reach the \texttt{blue} namespace.}
+\begin{lstlisting}
+sudo ip netns exec red ping -c 2 192.0.2.2
+ping -c 2 -W 1 192.0.2.2
+\end{lstlisting}
+\begin{tabularx}{\textwidth}{|p{5cm}|Y|Y|}\hline
+\rowcolor{soft}\textbf{Ping from} & \textbf{Packets received} & \textbf{Worked? (Y/N)}\\\hline
+\texttt{red} & & \\\hline
+Host & & \\\hline
+\end{tabularx}
+\question{4}{3}{Why does the ping from the host get no reply from \texttt{blue}?}{2}
+
+\task{4}{A private service}{4}
+\why{see that ports belong to a namespace.}
+\begin{lstlisting}
+mkdir -p ~/netlab
+echo "hello from blue" > ~/netlab/index.html
+sudo ip netns exec blue python3 -m http.server 8080 \
+  --directory ~/netlab > /dev/null 2>&1 &
+sleep 2
+sudo ip netns exec red curl -s http://192.0.2.2:8080
+sudo ip netns exec blue ss -lnt
+ss -lnt
+\end{lstlisting}
+\question{5}{2}{Compare the two \texttt{ss} results. Where does the new web server appear?}{2}
+\question{6}{2}{Could a second web server use port 8080 in \texttt{red} at the same time? Why?}{2}
+
+\task{5}{Find the fault}{3}
+\why{practise checking a link in the right order.}
+\begin{lstlisting}
+sudo ip netns exec blue ip link set veth-blue down
+sudo ip netns exec red ping -c 1 -W 1 192.0.2.2
+sudo ip netns exec red ip -br link
+sudo ip netns exec blue ip link set veth-blue up
+sudo ip netns exec red ping -c 1 -W 1 192.0.2.2
+\end{lstlisting}
+\question{7}{3}{What did \texttt{ip -br link} show in \texttt{red} during the fault? What fixed it?}{2}
+
+\task{6}{Challenge: add a third machine}{3}
+\why{build a connection without being given the commands.}
+Create a namespace \texttt{green} and connect it to \texttt{blue} with a new veth pair:
+\begin{itemize}
+\item \texttt{green} uses \texttt{198.51.100.1/24};
+\item \texttt{blue} uses \texttt{198.51.100.2/24} on its new interface;
+\item \texttt{green} can ping \texttt{blue}.
+\end{itemize}
+\question{8}{3}{Write your commands and the ping result.}{5}
+
+\textbf{Clean up:}
+\begin{lstlisting}
+sudo ip netns pids blue | xargs -r sudo kill
+for n in red blue green; do sudo ip netns del $n; done
+rm -r ~/netlab
+\end{lstlisting}
+
+\section{Post-lab (not marked)}
+\openq{Post-lab 1}{How could a network namespace help you run an untrusted program?}{1}
+\openq{Post-lab 2}{Can \texttt{green} ping \texttt{red}? What would be needed?}{1}
+\labend{3}{4}{3}{4}{3}{3}
+\end{document}

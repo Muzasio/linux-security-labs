@@ -1,0 +1,145 @@
+\documentclass[11pt]{article}
+\usepackage{labsheet}
+\hypersetup{pdftitle={Lab 4: Linux Firewall Basics with nftables},pdfauthor={Musa Nayyer}}
+\begin{document}
+\labheader{4}{Linux Firewall Basics with nftables}{Network Security / Information Security}{90 minutes}{20}{Musa Nayyer}
+
+\section{Learning outcomes}
+After this lab, you will be able to:
+\begin{enumerate}
+\item Build a default-deny firewall with \texttt{nftables}.
+\item Allow only the traffic that a server needs.
+\item Explain the difference between \texttt{drop} and \texttt{reject}.
+\item Explain why the order of firewall rules matters.
+\end{enumerate}
+
+\section{Requirements}
+\begin{itemize}
+\item A Linux virtual machine or lab computer where you may use \texttt{sudo}. Complete Lab 3 first.
+\item The tools \texttt{ip}, \texttt{nft}, \texttt{ping}, \texttt{curl} and \texttt{python3}.
+\item All rules are made inside a network namespace, so the computer's own firewall does not change.
+\end{itemize}
+
+\section{Background}
+A firewall checks each packet against a list of rules. In \texttt{nftables}, a \textbf{table} holds chains, and a \textbf{chain} holds rules. Rules are checked from top to bottom. An \texttt{accept}, \texttt{drop} or \texttt{reject} ends the check in that chain. If no rule decides, the chain's \textbf{policy} is used.
+
+\textbf{Default deny} means the policy is \texttt{drop}, and you allow only what is needed.
+
+\section{Worked example}
+\begin{lstlisting}
+nft add rule inet filter input tcp dport 22 accept
+\end{lstlisting}
+\begin{tabularx}{\textwidth}{|l|Y|}\hline
+\rowcolor{soft}\textbf{Part} & \textbf{Meaning}\\\hline
+\texttt{add rule} & Add a rule at the end of the chain (\texttt{insert rule} adds it at the start)\\\hline
+\texttt{inet filter input} & Address family (IPv4 and IPv6), table name and chain name\\\hline
+\texttt{tcp dport 22} & Match TCP packets going to port 22 (SSH)\\\hline
+\texttt{accept} & Let the packet in\\\hline
+\end{tabularx}
+
+\section{Pre-lab (before the session, not marked)}
+\textbf{Read:} the sections above, the manual page \texttt{nft(8)} and the nftables wiki: \url{https://wiki.nftables.org/}
+\openq{Pre-lab 1}{What happens to a packet that matches no rule in a chain with policy \texttt{drop}?}{1}
+\openq{Pre-lab 2}{Write a rule that allows HTTPS (TCP port 443).}{1}
+
+\section{Lab setup}
+Build a small network with a client (\texttt{192.0.2.1} and \texttt{192.0.2.3}) and a server (\texttt{192.0.2.2}):
+\begin{lstlisting}
+sudo ip netns add client
+sudo ip netns add server
+sudo ip link add veth-c type veth peer name veth-s
+sudo ip link set veth-c netns client
+sudo ip link set veth-s netns server
+sudo ip netns exec client ip addr add 192.0.2.1/24 dev veth-c
+sudo ip netns exec client ip addr add 192.0.2.3/24 dev veth-c
+sudo ip netns exec server ip addr add 192.0.2.2/24 dev veth-s
+sudo ip netns exec client ip link set veth-c up
+sudo ip netns exec server ip link set veth-s up
+\end{lstlisting}
+Open two terminals. Run \texttt{sudo ip netns exec client bash} in the first and \texttt{sudo ip netns exec server bash} in the second. The comment in each block shows which terminal to use.
+
+\section{Lab tasks}
+\task{1}{Test without a firewall}{3}
+\why{record what is open before you add rules.}
+\begin{lstlisting}
+# server terminal
+cd "$(mktemp -d)" && echo "it works" > index.html
+python3 -m http.server 8080 > /dev/null 2>&1 &
+python3 -m http.server 9090 > /dev/null 2>&1 &
+\end{lstlisting}
+\begin{lstlisting}
+# client terminal
+ping -c 1 -W 2 192.0.2.2
+curl -m 2 http://192.0.2.2:8080
+curl -m 2 http://192.0.2.2:9090
+\end{lstlisting}
+Repeat these three client tests after Tasks 2, 3 and 4, and write \textbf{Y} or \textbf{N} in the table.
+
+\begin{tabularx}{\textwidth}{|p{6.4cm}|Y|Y|Y|}\hline
+\rowcolor{soft}\textbf{After} & \textbf{ping} & \textbf{Port 8080} & \textbf{Port 9090}\\\hline
+Task 1: no firewall & & & \\\hline
+Task 2: default deny & & & \\\hline
+Task 3: web allowed & & & \\\hline
+Task 4: ping allowed & & & \\\hline
+\end{tabularx}
+\question{1}{3}{Port 9090 is an internal service. What is the risk of having no firewall here?}{2}
+
+\task{2}{Default deny}{4}
+\why{block everything first, then allow what is needed.}
+\begin{lstlisting}
+# server terminal
+nft add table inet filter
+nft 'add chain inet filter input { type filter hook input priority 0; policy drop; }'
+nft list ruleset
+\end{lstlisting}
+\question{2}{2}{Repeat the client tests. What happened, and why?}{2}
+\question{3}{2}{Why is default deny safer than blocking only known bad ports?}{1}
+
+\task{3}{Allow the web service}{4}
+\why{open one port and nothing else.}
+\begin{lstlisting}
+# server terminal
+nft add rule inet filter input ct state established,related accept
+nft add rule inet filter input tcp dport 8080 accept
+\end{lstlisting}
+\question{4}{2}{Repeat the client tests. Which one works now?}{1}
+\question{5}{2}{What does the \texttt{established,related} rule allow?}{1}
+
+\task{4}{Allow ping}{3}
+\why{allow a protocol that has no port number.}
+\begin{lstlisting}
+# server terminal
+nft add rule inet filter input icmp type echo-request accept
+\end{lstlisting}
+\question{6}{3}{Repeat the client tests. Give one reason to allow ping and one reason to block it.}{2}
+
+\task{5}{Drop or reject}{3}
+\why{see what the client notices in each case.}
+Test port 9090 from the client. Then add this rule and test port 9090 again:
+\begin{lstlisting}
+# server terminal
+nft add rule inet filter input tcp dport 9090 reject with tcp reset
+\end{lstlisting}
+\question{7}{3}{Compare the two error messages. What does each one tell the client?}{2}
+
+\task{6}{Challenge: one trusted client}{3}
+\why{use rule order to solve a real problem.}
+Change the server's rules so that only \texttt{192.0.2.1} can use port 9090. Check the rule order with \texttt{nft list ruleset}, then test both addresses:
+\begin{lstlisting}
+# client terminal
+curl -m 2 --interface 192.0.2.1 http://192.0.2.2:9090
+curl -m 2 --interface 192.0.2.3 http://192.0.2.2:9090
+\end{lstlisting}
+\question{8}{3}{Write your command, both results, and why the position of the rule matters.}{4}
+
+\textbf{Clean up:} type \texttt{exit} in both terminals, then run:
+\begin{lstlisting}
+sudo ip netns pids server | xargs -r sudo kill
+for n in client server; do sudo ip netns del $n; done
+\end{lstlisting}
+
+\section{Post-lab (not marked)}
+\openq{Post-lab 1}{These rules are lost after a restart. Where are permanent rules kept?}{1}
+\openq{Post-lab 2}{You manage a server over SSH. What must you allow before setting policy \texttt{drop}?}{1}
+\labend{3}{4}{4}{3}{3}{3}
+\end{document}

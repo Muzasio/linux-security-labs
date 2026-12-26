@@ -1,5 +1,3 @@
-/docs/*
-!/docs/images/
 *answer-key*
 *.aux
 *.log
